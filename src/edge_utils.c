@@ -568,18 +568,15 @@ hack_retry:
         return;
     }
 
-    // always overwrite local port even/especially if chosen by OS...
+    // Advertise the actual UDP port and preserve the configured IP address.
     eee->conf.preferred_sock.port = local_sock.port;
 
-    // only if auto-detection mode, ...
     if(eee->conf.preferred_sock.family == AF_INVALID) {
         return;
     }
 
-    // ... overwrite IP address, too (whole socket struct here)
-    memcpy(&eee->conf.preferred_sock, &local_sock, sizeof(n3n_sock_t));
-    traceEvent(TRACE_INFO, "determined local socket [%s]",
-               sock_to_cstr(sockbuf, &local_sock));
+    traceEvent(TRACE_INFO, "advertising local socket [%s]",
+               sock_to_cstr(sockbuf, &eee->conf.preferred_sock));
 }
 
 
