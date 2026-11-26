@@ -280,6 +280,7 @@ void reset_sup_attempts (struct n3n_runtime_data *eee) {
 // error cases better
 static int detect_local_ip_address (n3n_sock_t* out_sock, const struct n3n_runtime_data* eee) {
 
+    struct sockaddr_storage bound_sock;
     struct sockaddr_in local_sock;
     struct sockaddr_in sn_sock;
     socklen_t sock_len;
@@ -290,35 +291,27 @@ static int detect_local_ip_address (n3n_sock_t* out_sock, const struct n3n_runti
     out_sock->family = AF_INVALID;
 
     // always detect local port even/especially if chosen by OS...
-    sock_len = sizeof(local_sock);
-    if(getsockname(eee->sock, (struct sockaddr *)&local_sock, &sock_len) != 0) {
+    sock_len = sizeof(bound_sock);
+    if(getsockname(eee->sock, (struct sockaddr *)&bound_sock, &sock_len) != 0) {
         return -1;
     }
 
-    // TODO this whole function doesnt work with IPv6
-    if(local_sock.sin_family != AF_INET) {
-        traceEvent(TRACE_ERROR, "This function does only supports IPv4");
+    if(bound_sock.ss_family == AF_INET && sock_len == sizeof(struct sockaddr_in)) {
+        out_sock->port = ntohs(((struct sockaddr_in *)&bound_sock)->sin_port);
+    } else if(bound_sock.ss_family == AF_INET6 && sock_len == sizeof(struct sockaddr_in6)) {
+        out_sock->port = ntohs(((struct sockaddr_in6 *)&bound_sock)->sin6_port);
+    } else {
         return -1;
     }
 
-    if(sock_len != sizeof(local_sock)) {
-        return -1;
-    }
-
-    // remember the port number
-    out_sock->port = ntohs(local_sock.sin_port);
+    // The probe below uses an IPv4 route to the current supernode.
+    if(!eee->curr_sn || eee->curr_sn->sock.family != AF_INET)
+        return -5;
 
     // probe for local IP address
     probe_sock = socket(PF_INET, SOCK_DGRAM, 0);
     if(probe_sock < 0) {
         return -2;
-    }
-
-    if(!eee->curr_sn) {
-        // We dont have a current supernode, so we cannot use it to find our
-        // local address
-        // TODO: fall back to a different sample dest address?
-        return -5;
     }
 
     // connecting the UDP socket makes getsockname read the local address it
@@ -433,13 +426,12 @@ void supernode_connect (struct n3n_runtime_data *eee) {
             return;
         }
 
-        // TODO: FIXME:
-        // - this feels like a hack
-        // - this assumes we operate on a IPv6 dual stock socket
+        int socket_family = eee->conf.bind_address
+                            ? eee->conf.bind_address->sa_family : AF_INET6;
         struct sockaddr_storage dest_addr = {0};
         socklen_t peer_addr_len = prepare_sockaddr_for_send(
             &dest_addr,
-            AF_INET6,
+            socket_family,
             (const struct sockaddr *)&sn_sock_storage
         );
         if(peer_addr_len == 0) {
@@ -751,9 +743,7 @@ struct n3n_runtime_data* edge_init (const n2n_edge_conf_t *conf, int *rv) {
 
     memcpy(&eee->conf, conf, sizeof(*conf));
 
-#ifdef _WIN32
-    // TODO: more investigations in interface naming/renaming on windows
-#else
+#if !defined(_WIN32) && !defined(__APPLE__)
     if(eee->conf.tuntap_dev_name[0] == 0) {
         snprintf(
             eee->conf.tuntap_dev_name,
@@ -1025,6 +1015,7 @@ static void sendto_sock (struct n3n_runtime_data *eee, const void * buf,
 
     traceEvent(TRACE_DEBUG, "%s AF %i", __func__, dest->family);
 
+#ifndef __APPLE__
     // TODO: FIXME:
     // This is a hack.  It was needed to successfully progress the test suite
     // with the new IPv6 code, but I suspect it breaks things.
@@ -1032,9 +1023,12 @@ static void sendto_sock (struct n3n_runtime_data *eee, const void * buf,
         sendto_fd(eee, buf, len, (struct sockaddr *) &peer_addr_storage, peer_addr_len);
         return;
     }
+#endif
 
-    // this assumes we operate on a IPv6 dual stock socket
-    peer_addr_len = prepare_sockaddr_for_send(&dest_addr, AF_INET6, (const struct sockaddr *)&peer_addr_storage);
+    int socket_family = eee->conf.bind_address
+                        ? eee->conf.bind_address->sa_family : AF_INET6;
+    peer_addr_len = prepare_sockaddr_for_send(&dest_addr, socket_family,
+                                             (const struct sockaddr *)&peer_addr_storage);
     if(peer_addr_len == 0) {
         // unknown or unsupported family we cannot send (unlikely after previous check though)
         traceEvent(TRACE_DEBUG, "found unknown address family %d", peer_addr_storage.ss_family);
@@ -2508,6 +2502,10 @@ void edge_read_from_tap (struct n3n_runtime_data * eee) {
     ssize_t len;
 
     len = tuntap_read( &(eee->device), eth_pkt, N2N_PKT_BUF_SIZE );
+#ifdef __APPLE__
+    if(len < 0 && (errno == EAGAIN || errno == EINTR))
+        return;
+#endif
     if((len <= 0) || (len > N2N_PKT_BUF_SIZE)) {
         // TODO:
         // - how often does this actually happen
@@ -2520,9 +2518,14 @@ void edge_read_from_tap (struct n3n_runtime_data * eee) {
             errno,
             strerror(errno)
         );
-        traceEvent(TRACE_WARNING, "TAP I/O operation aborted, restart later.");
         eee->stats.tx_tuntap_error++;
 
+#ifdef __APPLE__
+        // The edge has dropped the privileges required to make a new pair.
+        traceEvent(TRACE_ERROR, "macOS TAP read failed, stopping edge");
+        *eee->keep_running = false;
+#else
+        traceEvent(TRACE_WARNING, "TAP I/O operation aborted, restart later.");
         sleep(3);
 #ifndef _WIN32
         mainloop_unregister_fd(eee->device.fd);
@@ -2538,6 +2541,7 @@ void edge_read_from_tap (struct n3n_runtime_data * eee) {
         );
 #ifndef _WIN32
         mainloop_register_fd(eee->device.fd, fd_info_proto_tuntap);
+#endif
 #endif
         return;
 

@@ -43,10 +43,15 @@ case "$host_os" in
         ;;
 esac
 
+case "$host_os" in
+    darwin*) default_rundir=/var/run ;;
+    *)       default_rundir=/run ;;
+esac
+
 AC_ARG_WITH([rundir],
     AS_HELP_STRING([--with-rundir=DIR], [location of the system /run dir]),
     [rundir=$withval],
-    [rundir="/run"]
+    [rundir="$default_rundir"]
 )
 
 AC_ARG_WITH([systemddir],

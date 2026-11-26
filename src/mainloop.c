@@ -34,6 +34,9 @@
 #include "management.h"         // for readFromMgmtSocket
 #include "minmax.h"             // for min, max
 #include "portable_endian.h"    // for htobe16
+#ifdef __APPLE__
+#include "n2n.h"                // for tuntap_has_pending
+#endif
 
 #ifndef _WIN32
 // Another wonderful gift from the world of POSIX compliance is not worth much
@@ -622,6 +625,12 @@ int mainloop_runonce (struct n3n_runtime_data *eee) {
     }
     wait_time.tv_usec = 0;
 
+#ifdef __APPLE__
+    bool tap_pending = tuntap_has_pending(&eee->device);
+    if(tap_pending)
+        wait_time.tv_sec = 0;
+#endif
+
     int ready = select(maxfd + 1, &rd, &wr, NULL, &wait_time);
 
     // One timestamp to use for this entire loop iteration
@@ -632,6 +641,13 @@ int mainloop_runonce (struct n3n_runtime_data *eee) {
         fdlist_closeidle(now);
         return -1;
     }
+
+#ifdef __APPLE__
+    if(tap_pending && !FD_ISSET(eee->device.fd, &rd)) {
+        FD_SET(eee->device.fd, &rd);
+        ready++;
+    }
+#endif
 
     if(ready < 1) {
         // Nothing ready

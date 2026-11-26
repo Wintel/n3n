@@ -102,6 +102,9 @@ int tuntap_read (struct tuntap_dev *tuntap, unsigned char *buf, int len);
 int tuntap_write (struct tuntap_dev *tuntap, unsigned char *buf, int len);
 void tuntap_close (struct tuntap_dev *tuntap);
 void tuntap_get_address (struct tuntap_dev *tuntap);
+#ifdef __APPLE__
+bool tuntap_has_pending (const struct tuntap_dev *tuntap);
+#endif
 
 /* Utils */
 uint32_t bitlen2mask (uint8_t bitlen);

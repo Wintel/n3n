@@ -44,7 +44,7 @@ static void *bench_setup (void *const _ctx) {
 
     n2n_transop_null_init(&ctx->eee.conf, &ctx->eee.transop);
 
-    memset(ctx->eee.device.mac_addr, 0, N2N_MAC_SIZE);
+    ctx->eee.device = (tuntap_dev){0};
     ctx->eee.device.mac_addr[0] = 0x02;
 
 #ifndef _WIN32

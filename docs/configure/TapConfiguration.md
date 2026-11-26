@@ -5,9 +5,9 @@ SPDX-FileCopyrightText: Copyright Hamish Coleman
 
 # TAP Device Configuration
 
-n3n provides its service through a TAP device which is the virtual ethernet device seen by the computer and user. As a prerequisite, it requires the appropriate TAP driver to be installed. Most Linux systems come with it. If not loaded, `sudo modprobe tap` will do.
-
-For MacOS and Windows there are specific instructions; please see the [Building](../build/index.md) document.
+n3n presents the overlay network through a virtual Ethernet interface.
+Most Linux systems include a TAP driver. macOS uses built-in `feth`
+interfaces. For platform-specific setup, see [Build from Source](../build/index.md).
 
 ## Device Name
 
@@ -20,7 +20,10 @@ preferred network tools. If not provided, it defaults to the sessionname with
 a zero appended (so, with the default sessionname, the interface will be called
 `edge0`)
 
-One exception applies to Windows: As the installed TAP driver(s) come with
+On macOS, a free `feth` unit is allocated by default. To select a specific
+unit, set `tuntap.name` to an unused name such as `feth10`.
+
+On Windows, as the installed TAP driver(s) come with
 fixed names, `tuntap.name` **selects** the appropriate device by name out of
 the present ones. This is only required if more than one TAP devices are
 present. To help with determining the adaptor names, the command

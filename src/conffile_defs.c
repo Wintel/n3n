@@ -496,8 +496,9 @@ static struct n3n_conf_option section_tuntap[] = {
         .help = "On Linux, this creates a new TAP device with this name. And "
                 "defaults to the sessionname. "
                 "On Windows, this selects an already installed TAP adaptor "
-                "that matches this name.  On other operating systems, it is "
-                "ignored.",
+                "that matches this name. On macOS, omit the name to "
+                "allocate an available feth interface or specify a name "
+                "such as feth10. On other operating systems, it is ignored.",
     },
     {.name = NULL},
 };
